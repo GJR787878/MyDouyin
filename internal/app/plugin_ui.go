@@ -280,6 +280,9 @@ func (a *app) pluginView(c *ui.Context) {
 			})
 		})
 		a.renderDockBackToTop(c)
+		if a.insSite.open && a.insSite.v != nil {
+			a.insSiteOverlay(c)
+		}
 	})
 }
 
@@ -289,6 +292,18 @@ func (a *app) pluginDock(c *ui.Context, p *pluginApp, winH float32) {
 
 func (a *app) pluginDockState(p *pluginApp) func(dockSpec) dockState {
 	return func(sp dockSpec) dockState {
+		switch sp.id {
+		case "ins-web-messages":
+			return dockState{
+				on:    a.insSite.open && a.insSite.at == "messages",
+				click: func() { a.openInsSiteSoon(p, instagramWebMessages, "messages", "Instagram 私信") },
+			}
+		case "ins-web-web":
+			return dockState{
+				on:    a.insSite.open && a.insSite.at == "web",
+				click: func() { a.openInsSiteSoon(p, instagramWebHome, "web", "Instagram 网页版") },
+			}
+		}
 		ch := strings.TrimPrefix(sp.id, pluginDockChannel)
 		switch {
 		case pluginIsFeed(p):
@@ -428,6 +443,20 @@ func (a *app) pluginTopRight(c *ui.Context, nameW float32) {
 			a.pluginTimelineAutoTranslateToggle(c, p, "pl-"+p.id+"-autotrans")
 		}
 		a.pluginScaleToggle(c, p, "pl-"+p.id+"-scale")
+	}
+	if isInstagramPlugin(p) {
+		// Instagram's private messages live in its website: the button opens
+		// the real instagram.com/direct/inbox page in the in-app overlay.
+		ui.Box(c.Key("ins-dm-wrap")).Children(func() {
+			on := a.insSite.open && a.insSite.at == "messages"
+			if iconButton(c.Key("ins-dm"), iconChat, 16, onOff(on, pal.strong, pal.muted), onOff(on, "收起私信", "私信（Instagram 网页版）")).Clicked() {
+				if on {
+					a.post(func() { a.closeInsSite() })
+				} else {
+					a.openInsSiteSoon(p, instagramWebMessages, "messages", "Instagram 私信")
+				}
+			}
+		})
 	}
 	if p.webSession == nil && !p.hasCap(plugin.CapCookieAuth) {
 		return

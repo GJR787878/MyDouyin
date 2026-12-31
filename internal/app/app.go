@@ -1055,6 +1055,7 @@ type app struct {
 	tt                   *tiktok.Client
 	ttWeb                ttWeb
 	ttSite               ttSite
+	insSite              insSite
 	overseas             overseasWeb
 	proxyURL             string
 	proxyDraft           string
@@ -4124,6 +4125,10 @@ func (a *app) escape() {
 	}
 	if a.hubUI.open {
 		a.hubUI.open = false
+		return
+	}
+	if a.insSite.open {
+		a.closeInsSite()
 		return
 	}
 	if a.ttSite.open {
@@ -7402,6 +7407,7 @@ func (a *app) shutdown(source string) {
 	a.web.destroy()
 	a.ttWeb.destroy()
 	a.ttSite.destroy()
+	a.insSite.destroy()
 	a.ytWeb.destroy()
 	a.destroyGuestLiveSigner()
 	cctvH5E.close()
@@ -7561,6 +7567,7 @@ func Run() error {
 	a.web.session.Store(douyinSession(a.accounts.Current))
 	a.ttWeb.a = a
 	a.ttSite.a = a
+	a.insSite.a = a
 	a.ytWeb.a = a
 	c.SetWeb(&a.web)
 	c.EnableAppCommentFallback()

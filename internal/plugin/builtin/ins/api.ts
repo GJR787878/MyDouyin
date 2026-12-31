@@ -32,6 +32,7 @@ const K_AUTH_USER_ID = "ins_auth_user_id";
 const K_AUTH_NICKNAME = "ins_auth_nickname";
 const K_AUTH_SESSION_FP = "ins_auth_session_fp";
 const K_AUTH_CHECKED_AT = "ins_auth_checked_at";
+const K_WEB_BKV = "ins_web_bkv";
 export const K_SSR_HOME_CONN = "ins_ssr_home_conn";
 export const K_SSR_HOME_AT = "ins_ssr_home_at";
 export const K_HOME_EMPTY = "ins_home_empty";
@@ -624,6 +625,313 @@ export async function igRequestJSON(path: string, opts: FetchJSONOptions = {}): 
     );
   }
   return parsed;
+}
+
+// Instagram's website no longer serves /api/v1/feed/liked/ to browsers (HTTP
+// 404 / user-agent mismatch). Its own Likes screen (Your activity →
+// Interactions → Likes) loads through the same Bloks endpoint the page uses:
+// read the page tokens, then POST each page request and parse the media maps
+// out of the UI response.
+const IG_LIKED_PAGE_PATH = "/your_activity/interactions/likes/";
+const IG_LIKED_FIRST_APP = "com.instagram.privacy.activity_center.liked_media_screen";
+const IG_LIKED_NEXT_APP = "com.instagram.privacy.activity_center.liked_next";
+
+interface BloksNode {
+  fn: string;
+  args: unknown[];
+}
+
+function bloksParseExpr(src: string): unknown {
+  let i = 0;
+  const skip = () => {
+    while (i < src.length && (src[i] === " " || src[i] === "\n" || src[i] === "\r" || src[i] === "\t" || src[i] === ",")) i++;
+  };
+  const readString = (): string => {
+    const start = i++;
+    while (i < src.length && src[i] !== '"') {
+      if (src[i] === "\\") i++;
+      i++;
+    }
+    i++;
+    const raw = src.slice(start, Math.min(i, src.length));
+    try {
+      return JSON.parse(raw);
+    } catch {
+      return raw.replace(/^"|"$/g, "");
+    }
+  };
+  const readWord = (): unknown => {
+    const start = i;
+    while (i < src.length && !/[\s,()"]/.test(src[i])) i++;
+    if (i === start) {
+      i++;
+      return null;
+    }
+    const w = src.slice(start, i);
+    if (/^-?\d+(\.\d+)?$/.test(w)) return Number(w);
+    if (w === "true") return true;
+    if (w === "false") return false;
+    if (w === "null") return null;
+    return w;
+  };
+  const readExpr = (): unknown => {
+    skip();
+    if (src[i] === "(") {
+      i++;
+      skip();
+      const fn = readWord();
+      const node: BloksNode = { fn: typeof fn === "string" ? fn : "", args: [] };
+      for (;;) {
+        skip();
+        if (i >= src.length) return node;
+        if (src[i] === ")") {
+          i++;
+          return node;
+        }
+        node.args.push(readExpr());
+      }
+    }
+    if (src[i] === '"') return readString();
+    return readWord();
+  };
+  return readExpr();
+}
+
+function bloksWalk(node: unknown, visit: (n: BloksNode) => void): void {
+  if (!node || typeof node !== "object") return;
+  const n = node as BloksNode;
+  if (!Array.isArray(n.args) || typeof n.fn !== "string") return;
+  visit(n);
+  for (const arg of n.args) bloksWalk(arg, visit);
+}
+
+function bloksUnwrap(v: unknown): unknown {
+  if (v && typeof v === "object" && (v as BloksNode).fn === "ety" && Array.isArray((v as BloksNode).args)) {
+    return (v as BloksNode).args[0];
+  }
+  return v;
+}
+
+function bloksAsMap(node: unknown): Record<string, unknown> | null {
+  if (!node || typeof node !== "object") return null;
+  const n = node as BloksNode;
+  if (n.fn !== "f4i" || !Array.isArray(n.args) || n.args.length < 2) return null;
+  const keys = n.args[0] as BloksNode;
+  const vals = n.args[1] as BloksNode;
+  if (!keys || keys.fn !== "dkc" || !vals || vals.fn !== "dkc") return null;
+  if (!Array.isArray(keys.args) || !Array.isArray(vals.args)) return null;
+  const out: Record<string, unknown> = {};
+  for (let k = 0; k < keys.args.length; k++) {
+    const key = keys.args[k];
+    if (typeof key === "string") out[key] = bloksUnwrap(vals.args[k]);
+  }
+  return out;
+}
+
+function bloksCollectCandidateStrings(value: unknown, out: string[]): void {
+  if (typeof value === "string") {
+    if (value[0] === "(" && (value.includes("media_code") || value.includes(IG_LIKED_NEXT_APP))) {
+      out.push(value);
+    }
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) bloksCollectCandidateStrings(item, out);
+    return;
+  }
+  if (value && typeof value === "object") {
+    for (const key of Object.keys(value as Record<string, unknown>)) {
+      bloksCollectCandidateStrings((value as Record<string, unknown>)[key], out);
+    }
+  }
+}
+
+function likedMediaFromBloksMap(m: Record<string, unknown>): NormalizedMedia | null {
+  const code = trimStr(m.media_code);
+  if (!/^[A-Za-z0-9_-]{5,}$/.test(code)) return null;
+  const mediaId = trimStr(m.media_id);
+  const pk = (mediaId.split("_")[0] || shortcodeToPk(code)).trim();
+  const imageUrl = trimStr(m.media_image_url);
+  const mediaType = toInt(m.media_type);
+  const isReel = trimStr(m.media_product_type) === "clips";
+  const hasVideo = isReel || mediaType === 2;
+  const label = trimStr(m.accessibility_label);
+  const um = /@([A-Za-z0-9._]{1,30})/.exec(label);
+  const username = um ? um[1] : "";
+  const shared = /shared (.+)$/i.exec(label);
+  const sharedAt = shared ? Date.parse(shared[1]) : NaN;
+  const takenAtSec = Number.isFinite(sharedAt) ? Math.floor(sharedAt / 1000) : 0;
+  const cover = imageUrl && /^https:\/\//i.test(imageUrl) ? { url: imageUrl, width: 0, height: 0 } : undefined;
+  const slides: MediaSlide[] = cover
+    ? [{ index: 0, isVideo: hasVideo, image: cover, videos: [] }]
+    : [];
+  return {
+    pk,
+    shortcode: code,
+    canonicalId: `ins:${code}`,
+    caption: "",
+    title: "",
+    takenAtSec,
+    location: "",
+    likeCount: toInt(m.like_count),
+    commentCount: toInt(m.comment_count),
+    liked: true,
+    saved: false,
+    user: { pk: "", username, fullName: "", avatarUrl: "" },
+    slides,
+    hasVideo,
+    cover,
+    previewComments: [],
+  };
+}
+
+function parseLikedBloksResponse(text: string): { medias: NormalizedMedia[]; nextCursor: string } {
+  let payload: any;
+  try {
+    payload = JSON.parse(text.replace(/^\s*for\s*\(;;\);/, ""));
+  } catch {
+    throw new InsApiError("ins: 赞过列表返回了无法识别的内容", 0);
+  }
+  if (payload && payload.error) {
+    const summary = trimStr(payload.errorSummary || payload.errorDescription) || String(payload.error);
+    if (payload.error === 1357001 || /log ?in/i.test(summary)) {
+      throw new InsApiError("ins: 请先登录 Instagram", 401, { loginRequired: true });
+    }
+    throw new InsApiError(`ins: ${summary}`, 0);
+  }
+  const candidates: string[] = [];
+  bloksCollectCandidateStrings(payload, candidates);
+  const medias: NormalizedMedia[] = [];
+  const seen = new Set<string>();
+  let nextCursor = "";
+  for (const raw of candidates) {
+    let tree: unknown;
+    try {
+      tree = bloksParseExpr(raw);
+    } catch {
+      continue;
+    }
+    bloksWalk(tree, (node) => {
+      if (node.fn === "f4i") {
+        const m = bloksAsMap(node);
+        if (m && m.media_code) {
+          const media = likedMediaFromBloksMap(m);
+          if (media && !seen.has(media.canonicalId)) {
+            seen.add(media.canonicalId);
+            medias.push(media);
+          }
+        }
+      } else if (node.fn === "dmi" && node.args[0] === IG_LIKED_NEXT_APP) {
+        const params = bloksAsMap(node.args[1]);
+        if (params && params.cursor) {
+          const next: Record<string, string> = {};
+          for (const key of Object.keys(params)) {
+            const v = params[key];
+            next[key] = v === null || v === undefined ? "" : String(v);
+          }
+          nextCursor = JSON.stringify(next);
+        }
+      }
+    });
+  }
+  return { medias, nextCursor };
+}
+
+export interface LikedFeedPage {
+  medias: NormalizedMedia[];
+  nextCursor: string;
+  hasMore: boolean;
+}
+
+export async function fetchWebLikedMedias(cursorJSON: string): Promise<LikedFeedPage> {
+  const base = baseUrl();
+  const cursor = trimStr(cursorJSON);
+  let dtsg = "";
+  let lsd = "";
+  let bkv = "";
+
+  const pageResp = await fetch(base + IG_LIKED_PAGE_PATH, {
+    method: "GET",
+    headers: {
+      "User-Agent": UA,
+      "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "en-US,en;q=0.9,zh-CN;q=0.8",
+      "Sec-Fetch-Dest": "document",
+      "Sec-Fetch-Mode": "navigate",
+      "Sec-Fetch-Site": "none",
+      "Referer": base + "/",
+    },
+  });
+  captureClaimHeader(pageResp.headers);
+  const html = await pageResp.text();
+  if ((pageResp.url || "").includes("/accounts/login/") || /"viewerId"\s*:\s*null|"is_logged_in"\s*:\s*false/.test(html)) {
+    throw new InsApiError("ins: 请先登录 Instagram", pageResp.status || 401, { loginRequired: true });
+  }
+  dtsg = trimStr((/"DTSGInitialData",\[\],\{"token":"([^"]+)"/.exec(html) || /"dtsg":\{"token":"([^"]+)"/.exec(html) || [])[1]);
+  lsd = trimStr((/"LSD",\[\],\{"token":"([^"]+)"/.exec(html) || [])[1]);
+  bkv = trimStr((/"WebBloksVersioningID",\[\],\{"versioningID":"([0-9a-f]+)"/.exec(html) || [])[1]);
+  if (dtsg) kvSet(K_FB_DTSG, dtsg);
+  if (lsd) kvSet(K_LSD, lsd);
+  if (bkv) kvSet(K_WEB_BKV, bkv);
+  if (!dtsg || !lsd || !bkv) {
+    dtsg = dtsg || kvGet(K_FB_DTSG) || "";
+    lsd = lsd || kvGet(K_LSD) || "";
+    bkv = bkv || kvGet(K_WEB_BKV) || "";
+  }
+  if (!dtsg || !lsd || !bkv) {
+    if (pageResp.status === 404 || /accounts\/login/.test(pageResp.url || "")) {
+      throw new InsApiError("ins: 请先登录 Instagram", 401, { loginRequired: true });
+    }
+    throw new InsApiError("ins: 无法读取赞过列表（Instagram 页面结构已变化）", pageResp.status);
+  }
+
+  let jazoest = 0;
+  for (let i = 0; i < dtsg.length; i++) jazoest += dtsg.charCodeAt(i);
+  const appid = cursor ? IG_LIKED_NEXT_APP : IG_LIKED_FIRST_APP;
+  const reqType = cursor ? "action" : "app";
+  const body = encodeForm({
+    __d: "www",
+    __a: "1",
+    __comet_req: "7",
+    fb_dtsg: dtsg,
+    jazoest: "2" + jazoest,
+    lsd,
+    params: cursor || "{}",
+  });
+  const resp = await fetch(
+    `${base}/async/wbloks/fetch/?appid=${encodeURIComponent(appid)}&type=${reqType}&__bkv=${encodeURIComponent(bkv)}`,
+    {
+      method: "POST",
+      headers: {
+        "User-Agent": UA,
+        "Accept": "*/*",
+        "Accept-Language": "en-US,en;q=0.9,zh-CN;q=0.8",
+        "Content-Type": "application/x-www-form-urlencoded",
+        "X-FB-LSD": lsd,
+        "X-IG-App-ID": IG_APP_ID,
+        "Origin": base,
+        "Referer": base + IG_LIKED_PAGE_PATH,
+      },
+      body,
+    },
+  );
+  captureClaimHeader(resp.headers);
+  if (resp.status === 429) {
+    throw new InsApiError("ins: 请求过于频繁 (HTTP 429)，请稍后重试", 429, { rateLimited: true });
+  }
+  const text = await resp.text();
+  if (resp.status === 401) {
+    throw new InsApiError("ins: 请先登录 Instagram", 401, { loginRequired: true });
+  }
+  if (resp.status >= 400) {
+    throw new InsApiError(`ins: 赞过列表加载失败 (HTTP ${resp.status})`, resp.status);
+  }
+  const parsed = parseLikedBloksResponse(text);
+  return {
+    medias: parsed.medias,
+    nextCursor: parsed.nextCursor,
+    hasMore: Boolean(parsed.nextCursor),
+  };
 }
 
 const inflightBootstraps = new Map<string, Promise<BootstrapPageResult>>();

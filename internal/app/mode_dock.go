@@ -143,6 +143,12 @@ func pluginDockCatalog(p *pluginApp) *dockCatalog {
 			}
 		}
 	}
+	if isInstagramPlugin(p) {
+		specs = append(specs,
+			dockSpec{id: "ins-web-messages", icon: iconChat, label: "私信", note: "在应用内打开 Instagram 官方网页版私信"},
+			dockSpec{id: "ins-web-web", icon: iconGlobe, label: "网页版", note: "内嵌的 Instagram 官方网页版：私信、通知等全部功能"},
+		)
+	}
 	return newDockCatalog(specs)
 }
 

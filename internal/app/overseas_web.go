@@ -28,6 +28,7 @@ type overseasWeb struct {
 func (a *app) changeWebProxy(u *url.URL) {
 	o := &a.hostApp().overseas
 	a.shutTikTokSite(false)
+	a.shutInsSite(false)
 	a.ttWeb.layout, a.ttWeb.login, a.ttWeb.importOpen = false, false, false
 	a.ttWeb.title = ""
 	a.ttWeb.destroy()

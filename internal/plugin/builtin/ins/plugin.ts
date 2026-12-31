@@ -17,6 +17,7 @@ import {
   extractNamedSSRData,
   extractPreloadedExplorePayload,
   fetchMediaDetail,
+  fetchWebLikedMedias,
   getCachedMedia,
   getCookie,
   hasSessionCookie,
@@ -2047,9 +2048,19 @@ async function mePage(tabRaw: string, page: number, mediaType: string): Promise<
   const cursor = page > 1 ? kvGet(cursorKey(page)) : "";
   if (page > 1 && !cursor) return { cards: [], page, has_more: false };
 
-  if (tab === "saved" || tab === "liked") {
-    const endpoint = tab === "saved" ? "/api/v1/feed/saved/posts/" : "/api/v1/feed/liked/";
-    const data = await igRequestJSON(endpoint, {
+  if (tab === "liked") {
+    // The browser liked feed is served by the Bloks endpoint behind Instagram's
+    // own Likes activity page; /api/v1/feed/liked/ is no longer available on web.
+    const res = await fetchWebLikedMedias(cursor);
+    if (res.nextCursor) kvSet(cursorKey(page + 1), res.nextCursor);
+    return {
+      cards: filterCardsByMediaType(cacheAndMapCards(res.medias), mediaType),
+      page,
+      has_more: res.hasMore,
+    };
+  }
+  if (tab === "saved") {
+    const data = await igRequestJSON("/api/v1/feed/saved/posts/", {
       query: { count: 12, max_id: cursor || undefined },
     });
     const medias = extractMediasFromPayload(data);
