@@ -522,6 +522,11 @@ func (a *app) view(c *ui.Context) {
 	if a.browserActiveIsNewTab() || a.webview2ModalOpen() {
 		a.mainVideo.off = true
 	}
+	// The native video layer sits above WebViews: keep it off the frame while
+	// a TikTok web overlay is up, or the website is painted behind the picture.
+	if a.ttSite.open || a.ttWeb.layout {
+		a.mainVideo.off = true
+	}
 	a.syncClip() // as the slideshow moved on, or the mode changed
 	a.yieldFQTTS()
 	a.syncAwake()
