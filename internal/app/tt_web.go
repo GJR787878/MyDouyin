@@ -344,6 +344,7 @@ func (a *app) openTikTokLoginPage() {
 	if tt == nil {
 		return
 	}
+	a.shutTikTokSite(false)
 	if err := a.ttWeb.open(tiktokLoginURL); err != nil {
 		if !a.handleMissingWebView2(err, "登录 TikTok", a.openTikTokLogin) {
 			a.toast = "TikTok 登录页打不开：" + err.Error()
@@ -461,6 +462,7 @@ func (a *app) verifyTikTok(videoID string, retry func()) {
 		return
 	}
 	a.ensureTikTokClient()
+	a.shutTikTokSite(false)
 	targetURL := a.ttWeb.signHomeURL()
 	if videoID != "" {
 		targetURL = tiktok.BaseURL + "/@/video/" + videoID

@@ -33,6 +33,8 @@ var modeDockCatalogs = map[appMode]*dockCatalog{
 		{id: "tt-feed", icon: iconSpark, label: "For You", isPage: true, root: 0},
 		{id: "tt-follow", icon: iconFollow, label: "关注", isPage: true, root: 1},
 		{id: "tt-live", icon: iconLive, label: "直播", isPage: true, root: 2},
+		{id: "tt-messages", icon: iconChat, label: "私信", note: "在应用内打开 TikTok 官方网页版私信"},
+		{id: "tt-web", icon: iconGlobe, label: "网页版", note: "内嵌的 TikTok 官方网页版：私信、通知、上传等全部功能"},
 	}),
 	modeHongguo: newDockCatalog([]dockSpec{
 		dockSpecHist, dockSpecLocalFav, dockSpecDownloads, // #315

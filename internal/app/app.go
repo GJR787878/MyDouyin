@@ -1054,6 +1054,7 @@ type app struct {
 	// MyTikTok's state (platform.go, tt_web.go).
 	tt                   *tiktok.Client
 	ttWeb                ttWeb
+	ttSite               ttSite
 	overseas             overseasWeb
 	proxyURL             string
 	proxyDraft           string
@@ -4123,6 +4124,10 @@ func (a *app) escape() {
 	}
 	if a.hubUI.open {
 		a.hubUI.open = false
+		return
+	}
+	if a.ttSite.open {
+		a.closeTikTokSite()
 		return
 	}
 	if a.ttWeb.layout {
@@ -7396,6 +7401,7 @@ func (a *app) shutdown(source string) {
 	}
 	a.web.destroy()
 	a.ttWeb.destroy()
+	a.ttSite.destroy()
 	a.ytWeb.destroy()
 	a.destroyGuestLiveSigner()
 	cctvH5E.close()
@@ -7554,6 +7560,7 @@ func Run() error {
 	a.accounts = c.Accounts()
 	a.web.session.Store(douyinSession(a.accounts.Current))
 	a.ttWeb.a = a
+	a.ttSite.a = a
 	a.ytWeb.a = a
 	c.SetWeb(&a.web)
 	c.EnableAppCommentFallback()

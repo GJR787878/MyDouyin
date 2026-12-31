@@ -868,6 +868,9 @@ func (a *app) view(c *ui.Context) {
 				ui.WebView(c.Key("tt-web"), a.ttWeb.v).Grow(1)
 			})
 		}
+		if a.ttSite.open && a.ttSite.v != nil {
+			a.ttSiteOverlay(c)
+		}
 		a.mainVideo.background(c, pal.bg)
 		if a.theater && p.plays() { // 网页全屏: the video filling the window, its comments beside it once opened
 			_, h := a.roomSize(c)

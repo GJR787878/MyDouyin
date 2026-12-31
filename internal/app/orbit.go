@@ -1019,6 +1019,20 @@ func (a *app) topRight(c *ui.Context) {
 			}
 		}
 		if a.isShortVideo() {
+			if a.isTikTok() {
+				// TikTok's private messages live in its website: the button opens
+				// the real tiktok.com/messages page in the in-app overlay.
+				ui.Box(c.Key("dm-wrap")).Children(func() {
+					on := a.ttSite.open && a.ttSite.at == "messages"
+					if iconButton(c.Key("dm"), iconChat, 16, onOff(on, pal.strong, pal.muted), onOff(on, "收起私信", "私信（TikTok 网页版）")).Clicked() {
+						if on {
+							a.post(func() { a.closeTikTokSite() })
+						} else {
+							a.openTikTokSiteSoon(tiktokWebMessages, "messages", "TikTok 私信")
+						}
+					}
+				})
+			}
 			if !a.isTikTok() {
 				ui.Box(c.Key("dm-wrap")).Children(func() {
 					if iconButton(c.Key("dm"), iconChat, 16, onOff(a.dms != nil, pal.strong, pal.muted), onOff(a.dms != nil, "收起私信", "私信")).Clicked() {
@@ -1545,8 +1559,19 @@ func (a *app) dock(c *ui.Context, h float32) {
 }
 
 func (a *app) ttDockState(sp dockSpec) dockState {
-	if sp.id == dyDockDownloads {
+	switch sp.id {
+	case dyDockDownloads:
 		return dockState{on: a.dl.open, click: func() { a.dl.open = true }}
+	case "tt-messages":
+		return dockState{
+			on:    a.ttSite.open && a.ttSite.at == "messages",
+			click: func() { a.openTikTokSiteSoon(tiktokWebMessages, "messages", "TikTok 私信") },
+		}
+	case "tt-web":
+		return dockState{
+			on:    a.ttSite.open && a.ttSite.at == "web",
+			click: func() { a.openTikTokSiteSoon(tiktokWebHome, "web", "TikTok 网页版") },
+		}
 	}
 	p := []*page{a.ttFeed, a.ttFollow, a.ttLive}[sp.root]
 	if p == nil {

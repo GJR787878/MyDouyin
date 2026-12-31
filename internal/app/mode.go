@@ -965,6 +965,7 @@ func (a *app) changeMainMode(next appMode, returning bool) {
 	a.sheet, a.notes, a.dms = nil, nil, nil
 	a.cancelSuggestions()
 	a.ttWeb.layout = false
+	a.shutTikTokSite(false)
 	a.shareOpen, a.moreOpen, a.qualityOpen, a.speedOpen, a.volumeOpen, a.dmSettingsOpen = false, false, false, false, false, false
 	a.orbit.hotOpen = false
 	a.group.open, a.cmShare = false, nil
