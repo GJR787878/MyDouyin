@@ -28,8 +28,8 @@ const (
 
 	// A Douyin swipe preloads a real prefix of the next videos, not just the
 	// connection: the next video gets more, the one after it enough to start.
-	douyinPreloadNextBytes     = 2 << 20
-	douyinPreloadNextNextBytes = 1 << 20
+	douyinPreloadNextBytes     = 4 << 20
+	douyinPreloadNextNextBytes = 2 << 20
 )
 
 type nextVideo struct {

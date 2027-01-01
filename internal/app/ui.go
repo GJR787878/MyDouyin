@@ -6594,6 +6594,17 @@ func (a *app) emojiRuns(size float32, pics emojiPics, offset *int) func(string) 
 
 // commentBody is a comment's text, with the emoji it names drawn in it, as
 // Douyin's, and the find's occurrences marked, then its pictures.
+// commentSelectable keeps comment text selectable with a mouse but not on a
+// touch screen: mygo only starts a touch scroll (pointer pan) when the pressed
+// node is not selectable, so trying to scroll the comments from a paragraph
+// would select text instead of moving the list.
+func (a *app) commentSelectable(el ui.Element) ui.Element {
+	if a.touchUI() {
+		return el
+	}
+	return el.Selectable()
+}
+
 func (a *app) commentBody(c *ui.Context, sh *sheet, cm dy.Comment, size float32) {
 	marks := sh.findMarks(cm.ID, findText, cm.Text)
 	switch {
@@ -6603,13 +6614,13 @@ func (a *app) commentBody(c *ui.Context, sh *sheet, cm dy.Comment, size float32)
 	case len(marks) != 0:
 		pics, offset := emojiPics{}, 0
 		spans := markSpans(cm.Text, 0, marks, a.emojiRuns(size, pics, &offset))
-		ui.RichText(c, spans...).FontSize(size).LineHeight(cmLineHeight).TextColor(pal.text).Label(tl(cm.Text)).DrawObjects(pics.draw).Selectable()
+		a.commentSelectable(ui.RichText(c, spans...).FontSize(size).LineHeight(cmLineHeight).TextColor(pal.text).Label(tl(cm.Text)).DrawObjects(pics.draw))
 	default:
 		spans, pics := a.emojiSpans(cm.Text, size, 0)
 		if len(pics) == 0 {
-			ui.Text(c, tl(cm.Text)).FontSize(size).LineHeight(cmLineHeight).TextColor(pal.text).Selectable()
+			a.commentSelectable(ui.Text(c, tl(cm.Text)).FontSize(size).LineHeight(cmLineHeight).TextColor(pal.text))
 		} else {
-			ui.RichText(c, spans...).FontSize(size).LineHeight(cmLineHeight).TextColor(pal.text).Label(tl(cm.Text)).DrawObjects(pics.draw).Selectable()
+			a.commentSelectable(ui.RichText(c, spans...).FontSize(size).LineHeight(cmLineHeight).TextColor(pal.text).Label(tl(cm.Text)).DrawObjects(pics.draw))
 		}
 	}
 	for i, pic := range cm.Pics {

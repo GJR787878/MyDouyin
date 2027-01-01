@@ -40,7 +40,7 @@ import (
 const (
 	maxPlaylistBytes = 4 << 20
 	vodHeadCacheSize = 256 << 10 // 256 KiB preflight head cache for instant VOD startup
-	maxPreloadBytes  = 4 << 20   // cap a prefix preload so it cannot fetch a whole video
+	maxPreloadBytes  = 8 << 20   // cap a prefix preload so it cannot fetch a whole video
 	vodRangeWindow   = 4 << 20   // bound a single upstream GET, not the player's response
 )
 

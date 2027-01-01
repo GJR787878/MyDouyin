@@ -399,31 +399,34 @@ func (a *app) setMyLiveDouyinPage(l *liveApp, webRID string) {
 	}
 }
 
-// syncMyLiveDouyin keeps the signed-in account in the focused room, when that
-// is Douyin's: one page for the whole grid, which may show many rooms.
+// syncMyLiveDouyin prepares one signed-in Douyin room page for the focused
+// room of the grid, when that is Douyin's. It never joins the room unasked:
+// joining happens only on an explicit enter or send.
 func (a *app) syncMyLiveDouyin(l *liveApp) {
 	if a.win == nil {
 		return
 	}
+	wp := l.dyChat
+	if !a.signedIn || a.liveAnonymous || a.hub.Pause().For(hub.Live) {
+		if wp != nil && !wp.sending() {
+			a.setMyLiveDouyinPage(l, "")
+		}
+		return
+	}
+	if wp != nil && wp.sending() {
+		return
+	}
 	webRID := ""
-	if cell := l.gridCell(l.focusedPlaySlot()); a.signedIn && !a.liveAnonymous && !a.hub.Pause().For(hub.Live) &&
-		cell != nil && cell.hasRoom() && cell.platform == livepkg.PlatformDouyin {
+	if cell := l.gridCell(l.focusedPlaySlot()); cell != nil && cell.hasRoom() && cell.platform == livepkg.PlatformDouyin {
 		webRID = cell.roomID
 	}
-	wp := l.dyChat
-	if wp == nil && webRID == "" || wp != nil && wp.webRID != webRID && (wp.sending() || webRID == "" && wp.presence == liveOut) {
-		return // nothing to join, or a write still has the page until it idles
+	if webRID == "" || wp != nil && wp.webRID == webRID {
+		return // keep the last room's page when focus is elsewhere
 	}
-	if wp == nil || wp.webRID != webRID {
-		a.setMyLiveDouyinPage(l, webRID)
-	}
-	if wp = l.dyChat; wp != nil && wp.presence == liveOut {
-		a.joinLivePage(context.Background(), wp, liveJoinDelay)
-	}
+	a.setMyLiveDouyinPage(l, webRID)
 }
 
-// liveJoinDelay is how long a room shows before the account joins it unasked:
-// rooms gone through at a flick are not entered.
+// liveJoinDelay is how long an explicit join waits before entering a room.
 const liveJoinDelay = time.Second
 
 // joinLivePage puts the signed-in account among the room's viewers, by holding

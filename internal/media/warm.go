@@ -22,6 +22,9 @@ func (w *WarmVideo) Ready() bool {
 	if w == nil {
 		return false
 	}
+	if w.done == nil {
+		return true // an asset preload loads its tracks on OpenContext
+	}
 	select {
 	case <-w.done:
 		return w.err == nil

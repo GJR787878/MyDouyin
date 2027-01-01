@@ -135,9 +135,6 @@ func (a *app) syncLiveRoom(p *page) {
 	}
 	private := a.signedIn && a.hub.Pause().For(hub.Douyin)
 	if a.liveChat != nil && a.liveChat.room == room && a.liveChat.signedIn == a.signedIn && a.liveChat.private == private {
-		if chat := a.liveChat; chat != nil && chat.presence == liveOut && (p.isLiveOnly() || p.liveStrip) {
-			a.joinLiveRoom(chat, liveJoinDelay)
-		}
 		return
 	}
 	a.closeLiveRoom()
@@ -195,14 +192,11 @@ func (a *app) syncLiveRoom(p *page) {
 	} else if a.c != nil {
 		go a.readLiveRoom(ctx, chat, a.c.LivePoll(*room))
 	}
-	if p.isLiveOnly() || p.liveStrip {
-		a.joinLiveRoom(chat, liveJoinDelay)
-	}
 }
 
-// joinLiveRoom has the signed-in account enter chat's room. A room met in a
-// feed is only previewed until the viewer asks, by 进入直播间 or by writing in
-// it; 直播 tabs and 直播中 strips ask for their rooms (#1622).
+// joinLiveRoom has the signed-in account enter chat's room when the viewer
+// explicitly asks, by 进入直播间 or by writing in it. Rooms are previewed only
+// until then, including 直播 tabs and 直播中 strips (never entered unasked).
 func (a *app) joinLiveRoom(chat *liveRoomView, delay time.Duration) {
 	if a.win != nil && chat.signedIn && !chat.private {
 		a.joinLivePage(chat.ctx, &chat.liveWebPage, delay)

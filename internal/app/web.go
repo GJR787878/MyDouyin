@@ -86,7 +86,133 @@ var pointerSeenJS, pointerWarmJS = `addEventListener("mousemove", e => { if (e.i
   document.dispatchEvent(new MouseEvent("mousemove", { clientX: Math.round(innerWidth / 2), clientY: Math.round(innerHeight / 2), bubbles: true }));
   await new Promise(r => setTimeout(r, 300));
 }
-return "";`
+return "";
+`
+
+// dyCaptchaDragJS bridges the touch drag in Douyin's captcha iframe to the
+// mouse events its 3x3 image drag handler listens for. The iframe attaches
+// mousedown/touchstart on its canvases and mousemove/touchmove, mouseup/touchend
+// on document; on some WKWebView pointers only pointer events arrive, or the
+// page's own handler never sees the press. It never cancels the user's real
+// event, and only synthesizes when the page's handler was not reached.
+var dyCaptchaDragJS = `(function () {
+  if (window.__mdCaptchaDrag) return;
+  window.__mdCaptchaDrag = true;
+  var press = null;
+  function canvasOf(target) {
+    if (!target || !target.closest) return null;
+    var c = target.closest("canvas");
+    if (!c) return null;
+    try {
+      if (!c.closest("#vc_captcha_box")) return null;
+      if (c.closest("#vc-drag-area") || c.closest(".drag-area")) return null;
+    } catch (e) { return null; }
+    return c;
+  }
+  function pointOf(e) {
+    var t = e.touches && e.touches.length ? e.touches[0] : (e.changedTouches && e.changedTouches.length ? e.changedTouches[0] : e);
+    if (!t) return null;
+    var x = Number(t.clientX), y = Number(t.clientY);
+    return isFinite(x) && isFinite(y) ? { x: x, y: y } : null;
+  }
+  function fire(type, target, x, y, buttons) {
+    try {
+      target.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window, detail: 1, button: 0, buttons: buttons, clientX: x, clientY: y }));
+    } catch (err) {}
+  }
+  function synthDown(p, x, y) {
+    if (p.downSent || p.handled) return;
+    p.downSent = true;
+    fire("mousedown", p.canvas, x, y, 1);
+  }
+  function replayMove(p) {
+    if (press !== p || p.sawMouseMove || p.pageTouch) return;
+    if (!p.handled && !p.downSent) return;
+    fire("mousemove", document, p.x, p.y, 1);
+  }
+  function onDown(e) {
+    if (press) return;
+    if ((e.type === "mousedown" || e.type === "pointerdown") && e.button !== 0) return;
+    var c = canvasOf(e.target);
+    if (!c) return;
+    var pt = pointOf(e);
+    if (!pt) return;
+    press = { canvas: c, sx: pt.x, sy: pt.y, x: pt.x, y: pt.y, moved: false, handled: false, pageTouch: false, touch: e.type === "touchstart", downSent: false, sawMouseMove: false, sawMouseUp: false, replayQueued: false, downTimer: 0, releaseTimer: 0 };
+    if (e.type !== "mousedown") {
+      press.downTimer = setTimeout(function () {
+        if (press && press.canvas === c && !press.handled) {
+          synthDown(press, press.x, press.y);
+          if (press.moved) replayMove(press);
+        }
+      }, 0);
+    }
+  }
+  function markHandled(e) {
+    if (!press || (e.type !== "mousedown" && e.type !== "touchstart")) return;
+    if (canvasOf(e.target) !== press.canvas || !e.defaultPrevented) return;
+    press.handled = true;
+    if (e.type === "touchstart") press.pageTouch = true;
+  }
+  function onMove(e) {
+    if (!press) return;
+    var pt = pointOf(e);
+    if (e.type === "mousemove") {
+      press.sawMouseMove = true;
+      if (pt) { press.x = pt.x; press.y = pt.y; }
+      return;
+    }
+    if (!pt) return;
+    press.x = pt.x; press.y = pt.y;
+    if (!press.moved) {
+      if (Math.abs(pt.x - press.sx) < 3 && Math.abs(pt.y - press.sy) < 3) return;
+      press.moved = true;
+    }
+    if (!press.handled && !press.downSent) synthDown(press, press.sx, press.sy);
+    if (!press.replayQueued) {
+      press.replayQueued = true;
+      setTimeout(function () {
+        if (!press) return;
+        press.replayQueued = false;
+        replayMove(press);
+      }, 0);
+    }
+  }
+  function finish(e) {
+    var p = press;
+    if (!p) return;
+    if (e.type === "mouseup") {
+      p.sawMouseUp = true;
+      clearPress(p);
+      return;
+    }
+    if (p.releaseTimer) return;
+    p.releaseTimer = setTimeout(function () {
+      if (press !== p || p.sawMouseUp) return;
+      if (!p.pageTouch && (p.handled || p.downSent)) fire("mouseup", document, p.x, p.y, 0);
+      clearPress(p);
+    }, 0);
+  }
+  function clearPress(p) {
+    if (p.downTimer) clearTimeout(p.downTimer);
+    if (p.releaseTimer) clearTimeout(p.releaseTimer);
+    if (press === p) press = null;
+  }
+  window.addEventListener("pointerdown", onDown, true);
+  window.addEventListener("touchstart", onDown, { capture: true, passive: true });
+  window.addEventListener("mousedown", onDown, true);
+  window.addEventListener("mousemove", onMove, true);
+  window.addEventListener("pointermove", onMove, true);
+  window.addEventListener("touchmove", onMove, { capture: true, passive: true });
+  window.addEventListener("mousedown", markHandled, false);
+  window.addEventListener("touchstart", markHandled, { capture: false, passive: true });
+  window.addEventListener("mouseup", finish, true);
+  window.addEventListener("pointerup", finish, true);
+  window.addEventListener("touchend", finish, { capture: true, passive: true });
+  window.addEventListener("pointercancel", finish, true);
+  window.addEventListener("touchcancel", finish, { capture: true, passive: true });
+  window.addEventListener("dragstart", function (e) { if (press) e.preventDefault(); }, true);
+  window.addEventListener("selectstart", function (e) { if (press) e.preventDefault(); }, true);
+})();`
 
 // call runs fn on the UI goroutine and waits for it; not from there.
 // On a real window it uses RunOnMain so non-visual state updates (web busy/idle)
@@ -132,7 +258,12 @@ func (w *web) open(url string) error {
 	if w.a == nil || w.a.win == nil {
 		return errors.New("窗口还没打开")
 	}
-	pageOpts := mygo.PageOptions{UserAgentSuffix: safariUA, Session: w.session.Load(), PreloadScript: pointerSeenJS}
+	pageOpts := mygo.PageOptions{
+		UserAgentSuffix:  safariUA,
+		Session:          w.session.Load(),
+		PreloadScript:    pointerSeenJS + "\n" + dyCaptchaDragJS,
+		PreloadAllFrames: true, // Douyin's captcha drag runs inside a cross-origin iframe
+	}
 	if rules, err := douyinWebRules(); err == nil && rules != nil {
 		pageOpts.ContentRules = []*mygo.ContentRules{rules}
 	}

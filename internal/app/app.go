@@ -5928,6 +5928,13 @@ func (a *app) build(ctx context.Context, v dy.Video, vod func(dy.Video) media.St
 			Duration: v.Duration,
 		}
 	}
+	// Never wait for a prefix preload that is still fetching: opening the
+	// video directly is faster than sitting on the whole preload round-trip,
+	// and Close cancels it so it stops competing with the current video.
+	if preload != nil && !preload.Ready() {
+		preload.Close()
+		preload = nil
+	}
 	// A native player shows AVPlayerLayer, TikTok's too: a stream opened
 	// with pixels for it would keep a BGRA pool it never reads.
 	var stream *media.Live

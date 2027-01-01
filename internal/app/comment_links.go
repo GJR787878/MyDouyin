@@ -160,7 +160,7 @@ func (a *app) commentRichText(c *ui.Context, sh *sheet, cm dy.Comment, size floa
 	marks := sh.findMarks(cm.ID, findText, cm.Text)
 	textSpans := func(from, to int) []ui.Span { return markSpans(cm.Text[from:to], from, marks, emoji) }
 	first := cm.Links[0].Start
-	ui.RichText(c, textSpans(0, first)...).FontSize(size).LineHeight(cmLineHeight).TextColor(pal.text).DrawObjects(draw).Selectable().Children(func() {
+	a.commentSelectable(ui.RichText(c, textSpans(0, first)...).FontSize(size).LineHeight(cmLineHeight).TextColor(pal.text).DrawObjects(draw)).Children(func() {
 		last := first
 		for _, link := range cm.Links {
 			if last < link.Start {

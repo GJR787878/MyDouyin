@@ -15,8 +15,9 @@ import (
 	"douyin/internal/live/livehub"
 )
 
-// A room met in a feed is previewed until the viewer enters it; one of a 直播
-// tab is entered as it shows, and 无痕模式 keeps the account out (#1622).
+// A room is previewed until the viewer enters it: even a 直播 tab or a 直播中
+// strip does not enter unasked, while an explicit enter still works, and
+// 无痕模式 keeps the account out.
 func TestLiveRoomEntersWhenAsked1622(t *testing.T) {
 	t.Parallel()
 	p := stub("推荐", 2)
@@ -50,16 +51,16 @@ func TestLiveRoomEntersWhenAsked1622(t *testing.T) {
 		t.Fatalf("scrolled on: next room %d, last room %d, %v", next.presence, chat.presence, chat.ctx.Err())
 	}
 	p.liveOnly = true
-	if chat = sync(); chat.presence != liveJoining {
-		t.Fatalf("直播 tab: presence %d, want joining", chat.presence)
+	if chat = sync(); chat.presence != liveOut {
+		t.Fatalf("直播 tab was entered unasked: presence %d", chat.presence)
 	}
-	// A fresh 直播中 strip enters on the first syncLiveRoom without needing a second frame.
+	// A fresh 直播中 strip stays a preview until the viewer enters it.
 	strip := stub("直播中", 1)
 	strip.liveStrip = true
 	strip.list[0].v.Live = &dy.Live{WebRID: "321", RoomID: "654"}
 	withWindow(func() { a.syncLiveRoom(strip) })
-	if a.liveChat == nil || a.liveChat.presence != liveJoining {
-		t.Fatalf("直播中 strip first sync: chat=%v", a.liveChat)
+	if a.liveChat == nil || a.liveChat.presence != liveOut {
+		t.Fatalf("直播中 strip entered unasked: chat=%v", a.liveChat)
 	}
 	// Retrying after a failed join resets any stale idle page before re-opening.
 	a.liveChat.presence = liveJoinFailed
@@ -104,7 +105,8 @@ func TestAwaitLiveJoined1622(t *testing.T) {
 	}
 }
 
-// MyLive holds the page of the focused room alone, and leaves with 无痕模式.
+// MyLive keeps the focused room's page ready but never enters it unasked, and
+// leaves with 无痕模式.
 func TestMyLiveEntersTheFocusedDouyinRoom1622(t *testing.T) {
 	t.Parallel()
 	env := newMyLiveTestEnv(t)
@@ -127,14 +129,14 @@ func TestMyLiveEntersTheFocusedDouyinRoom1622(t *testing.T) {
 		if a.ml.dyChat == nil {
 			return ""
 		}
-		if a.ml.dyChat.presence != liveJoining {
-			t.Errorf("slot %d: presence %d", slot, a.ml.dyChat.presence)
+		if a.ml.dyChat.presence == liveJoining || a.ml.dyChat.presence == liveJoined {
+			t.Errorf("slot %d: entered unasked, presence %d", slot, a.ml.dyChat.presence)
 		}
 		return a.ml.dyChat.webRID
 	}
 	t.Cleanup(func() { a.setMyLiveDouyinPage(a.ml, "") })
-	if got := []string{focus(0), focus(2), focus(1)}; got[0] != "123" || got[1] != "789" || got[2] != "" {
-		t.Fatalf("rooms entered as the focus moves = %q", got)
+	if got := []string{focus(0), focus(2), focus(1)}; got[0] != "123" || got[1] != "789" || got[2] != "789" {
+		t.Fatalf("focused room pages = %q", got)
 	}
 	focus(0)
 	douyin, huya := a.ml.cells[0].wsGen, a.ml.cells[1].wsGen
