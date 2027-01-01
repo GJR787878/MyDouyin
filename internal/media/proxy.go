@@ -40,8 +40,19 @@ import (
 const (
 	maxPlaylistBytes = 4 << 20
 	vodHeadCacheSize = 256 << 10 // 256 KiB preflight head cache for instant VOD startup
+	maxPreloadBytes  = 4 << 20   // cap a prefix preload so it cannot fetch a whole video
 	vodRangeWindow   = 4 << 20   // bound a single upstream GET, not the player's response
 )
+
+// preflightHeadLimit is the largest prefix a route's preflight caches: the
+// usual 256 KiB, or more for a prefix preload (bounded by maxPreloadBytes).
+func preflightHeadLimit(opts StreamOptions) int64 {
+	limit := int64(vodHeadCacheSize)
+	if opts.preloadBytes > limit {
+		limit = min(opts.preloadBytes, int64(maxPreloadBytes))
+	}
+	return limit
+}
 
 var m3u8URIAttr = regexp.MustCompile(`URI="([^"]+)"`)
 
@@ -75,7 +86,8 @@ type StreamOptions struct {
 	// SplitMP4Audio opts a Windows VOD into separate audio playback for
 	// recognized progressive AAC MP4s (#33), encrypted (CENC) ones too (#223).
 	SplitMP4Audio bool
-	preloadHead   bool // a background MP4 probe must not download past its cached prefix
+	preloadHead   bool  // a background MP4 probe must not download past its cached prefix
+	preloadBytes  int64 // prefix bytes a preload route caches; 0 for the usual head
 	// SourceReader uses the Windows file decoder for a VOD that Media Engine rejects.
 	SourceReader bool
 	// SoftwareDecode plays a Windows VOD MP4 through Source Reader, which has
@@ -2291,7 +2303,7 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 						// Only validate the cached index. A preload won't keep the body.
 						req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", from, from))
 					} else if vod && boundedHead {
-						req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", from, from+vodHeadCacheSize-1))
+						req.Header.Set("Range", fmt.Sprintf("bytes=%d-%d", from, from+preflightHeadLimit(opts)-1))
 					} else if vod {
 						req.Header.Set("Range", fmt.Sprintf("bytes=%d-", from))
 					} else if route.passthrough {
@@ -2541,7 +2553,7 @@ func (p *streamProxy) registerAt(ctx context.Context, host, source string, opts 
 				var rerr error
 				if from == 0 {
 					headFrom := time.Now()
-					head, rerr = io.ReadAll(io.LimitReader(headReader, vodHeadCacheSize))
+					head, rerr = io.ReadAll(io.LimitReader(headReader, preflightHeadLimit(opts)))
 					headTook = time.Since(headFrom)
 				}
 				if rerr == nil && len(head) > 0 && hasTotal && total > 0 {

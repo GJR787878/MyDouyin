@@ -1044,7 +1044,7 @@ func (a *app) browserSuspendTabMedia(t *browserTab, backgroundOnly bool) {
 		}
 		if !backgroundOnly {
 			a.setPip(false)
-			a.preload.close()
+			a.closePreloads()
 			a.clipPreload.close()
 			a.closeLiveRoom()
 			s.liveChat = nil
@@ -3041,6 +3041,7 @@ func (a *app) browserSwapTab(t *browserTab, fn, after func()) {
 	savedTheaterPrev := a.theaterPrev
 	savedSearchInl := a.searchInline
 	savedPreload := a.preload
+	savedPreloadFar := a.preloadFar
 	savedClipPreload := a.clipPreload
 	savedMe := a.me
 	savedSignedIn := a.signedIn
@@ -3059,6 +3060,7 @@ func (a *app) browserSwapTab(t *browserTab, fn, after func()) {
 	if swappedShort {
 		a.searchInline = nil
 		a.preload = nextVideo{}
+		a.preloadFar = nextVideo{}
 		a.clipPreload = clipPreload{}
 	}
 
@@ -3146,7 +3148,7 @@ func (a *app) browserSwapTab(t *browserTab, fn, after func()) {
 	defer func() {
 		a.browserCaptureCurrentIntoTab(t)
 		if swappedShort {
-			a.preload.close()
+			a.closePreloads()
 			a.clipPreload.close()
 		}
 		after()
@@ -3206,6 +3208,7 @@ func (a *app) browserSwapTab(t *browserTab, fn, after func()) {
 			a.theaterPrev = savedTheaterPrev
 			a.searchInline = savedSearchInl
 			a.preload = savedPreload
+			a.preloadFar = savedPreloadFar
 			a.clipPreload = savedClipPreload
 			a.me = savedMe
 			a.signedIn = savedSignedIn

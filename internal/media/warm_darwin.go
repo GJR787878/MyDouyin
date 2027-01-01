@@ -47,11 +47,29 @@ func PreloadVideo(url string, headers map[string]string) *WarmVideo {
 }
 
 func PreloadStream(ctx context.Context, source string, opts StreamOptions) *WarmVideo {
+	return preloadStream(ctx, source, opts, false)
+}
+
+// PreloadStreamPrefix warms a video by caching its first bytes (bytes, capped
+// by maxPreloadBytes) through a loopback route, even for a plain MP4 that
+// would otherwise only load its asset metadata. Opening the returned video
+// serves that prefix from RAM, so the next swipe starts from cached data
+// instead of the CDN's first byte. bytes <= 0 behaves like PreloadStream.
+func PreloadStreamPrefix(ctx context.Context, source string, opts StreamOptions, bytes int64) *WarmVideo {
+	if bytes <= 0 {
+		return PreloadStream(ctx, source, opts)
+	}
+	opts.preloadHead = true
+	opts.preloadBytes = min(bytes, int64(maxPreloadBytes))
+	return preloadStream(ctx, source, opts, true)
+}
+
+func preloadStream(ctx context.Context, source string, opts StreamOptions, forceProxy bool) *WarmVideo {
 	if source == "" {
 		return nil
 	}
 	loudness := StreamOptions{Loudness: opts.Loudness, LoudnessNorm: opts.LoudnessNorm, SplitMP4Audio: opts.SplitMP4Audio}
-	if !streamNeedsDarwinProxy(source, opts, true) {
+	if !forceProxy && !streamNeedsDarwinProxy(source, opts, true) {
 		w := PreloadVideo(source, opts.Headers)
 		if w != nil {
 			w.loudness = loudness

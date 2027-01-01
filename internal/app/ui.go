@@ -2398,6 +2398,7 @@ type picturePress struct {
 	x, y            float32
 	mouse           bool
 	moved           bool
+	hudHidden       bool // the stage HUD was hidden when this press began
 	second, toggled bool
 }
 
@@ -2455,7 +2456,7 @@ func (a *app) pictureInput(p *page, ev ui.InputEvent) bool {
 	if ev.Kind == ui.InputPointerDown {
 		a.blurClick.onPointerDown(a.clockNow(), ev.Clicks, a.blurResume != nil)
 		s := a.shownVideo()
-		a.picturePress = picturePress{page: p, slot: s, nav: a.lastNav, x: ev.X, y: ev.Y, mouse: ev.Pointer == ui.PointerMouse}
+		a.picturePress = picturePress{page: p, slot: s, nav: a.lastNav, x: ev.X, y: ev.Y, mouse: ev.Pointer == ui.PointerMouse, hudHidden: !a.stageHUD.visible}
 		a.dyZoom().dragging = false
 		if s != nil && !s.v.IsAlbum() && !a.listen && a.effectiveVideoZoom() > 1.005 {
 			st := a.dyZoom()
@@ -2495,6 +2496,16 @@ func (a *app) pictureInput(p *page, ev ui.InputEvent) bool {
 		}
 		if !ev.Canceled && started.page == p && a.cur() == p && started.slot == a.shownVideo() && started.nav == a.lastNav {
 			s := started.slot
+			// On a touchscreen the finger cannot hover to wake the stage HUD.
+			// In touch mode the first tap on the picture while the HUD is hidden
+			// only brings the controls back; the next tap plays or pauses.
+			if a.touchUI() && started.hudHidden && !a.paused && s != nil && s.v.Live == nil && !started.second && !started.moved && max(dx, dy) < clickSlop {
+				a.pictureTap.pending = false
+				// Wake the HUD from this tap's clock; a touch pointer never hovers.
+				a.stageHUD.activeAt = a.clockNow()
+				a.stageHUD.wasOver = false
+				return true
+			}
 			action := doubleLike
 			if started.mouse && a.mode == modeDouyin {
 				action = a.douyinDoubleClick
@@ -2750,13 +2761,14 @@ func (a *app) stage(c *ui.Context, p *page) {
 			a.qualityOpen || a.speedOpen || a.volumeOpen || a.dmSettingsOpen || a.subtitleOpen || a.chaptersOpen || a.scaleOpen || a.barMoreOpen || a.moreOpen || a.shareOpen ||
 			a.collectFolders != nil && a.collectFolders.open || a.lv.catOpen ||
 			c.Focused(a.dmBox) || a.theater && c.Focused(a.searchBox) || overBar || overOverlay
-		wantControls, hideIn := a.stageHUD.want(now, px, py, over, pinned, a.clear)
+		wantControls, hideIn := a.stageHUD.want(now, px, py, over, pinned, a.clear, a.stageHideAfter())
 		// In 隐身模式 the pointer on the upper half leaves the picture alone (#1848),
 		// but for where the rail is and, in 网页全屏, the bar at the top.
 		bare := a.stealth.on && over && !pinned && py < bounds.H/2 && px < bounds.W-railShadeW && (!a.theater || py > stageTopH)
 		a.stageHUD.bare = bare
 		if bare {
 			wantControls, hideIn = false, 0
+			a.stageHUD.visible = false
 		}
 		a.clearStage = true
 		if hideIn > 0 {
@@ -2952,7 +2964,7 @@ func (a *app) stage(c *ui.Context, p *page) {
 		}
 		a.stageHUD.overlayHovered = overlayHovered
 		if overOverlay && !overlayHovered {
-			c.After(controlsHideAfter)
+			c.After(a.stageHideAfter())
 		}
 		if !s.v.IsAlbum() && s.v.Live == nil && !bare {
 			a.miniProgress(c, "mini-progress", a.fullScreen(), func() time.Duration {
@@ -5373,6 +5385,12 @@ func (a *app) speakerButton(c *ui.Context) ui.Element {
 	b := iconButton(c.Key("volume"), onOff(silent, iconMuted, iconVolume), 17, white, onOff(silent, "取消静音", "静音")).
 		HandleInput(a.volumeWheel(a.nudgeVolume))
 	if b.Clicked() {
+		if a.touchUI() {
+			// On a touchscreen a tap opens the volume slider through
+			// volumeMenu's hoverOpen; muting stays on the slider so the first
+			// tap never cuts the sound before the user can adjust it.
+			return b
+		}
 		if silent {
 			a.unmuteShownVideo()
 			if a.globalMute {
@@ -7681,7 +7699,7 @@ func (a *app) dmPanel(c *ui.Context, d *dms) {
 								}
 								a.chatText(c, text, 12.5, pal.muted).SingleLine()
 							})
-							if canHide && b.Hovered() {
+							if canHide && (b.Hovered() || a.touchUI()) {
 								btn := iconButton(c.Key("hide"), iconEyeOff, 15, pal.muted, "隐藏此会话").Tooltip(tl("隐藏此会话"))
 								hide = hide || btn.Clicked()
 							}

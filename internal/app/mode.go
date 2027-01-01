@@ -1624,7 +1624,7 @@ func (a *app) suspendMode(m appMode) {
 			a.cur().paused = a.paused
 		}
 		a.setPip(false)
-		a.preload.close()
+		a.closePreloads()
 		a.clipPreload.close()
 		a.closeLiveRoom()
 		if a.held != nil {
@@ -2262,7 +2262,12 @@ func (a *app) brandMenuGroupRow(c *ui.Context, g modeGroup, groupIdx int) {
 	// the pre-press layout prevents a draggable button's X from shifting
 	// mid-click and being mistaken for a drag.
 	hovered := a.brandMenuHover[g.key]
-	if !a.brandMenuDown {
+	if a.touchOptimize {
+		// A touchscreen has no hover: show every grouped mode's switches
+		// straight away so Douyin / TikTok and the other siblings are one tap
+		// away, wherever the mode switcher was opened from.
+		hovered = true
+	} else if !a.brandMenuDown {
 		hovered = wantHover
 		if a.brandMenuHover == nil {
 			a.brandMenuHover = map[string]bool{}

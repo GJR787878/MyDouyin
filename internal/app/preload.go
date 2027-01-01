@@ -25,6 +25,11 @@ const (
 	prewarmTTL           = 5 * time.Minute
 	prewarmMaxEntries    = 256
 	prewarmListCount     = 3
+
+	// A Douyin swipe preloads a real prefix of the next videos, not just the
+	// connection: the next video gets more, the one after it enough to start.
+	douyinPreloadNextBytes     = 2 << 20
+	douyinPreloadNextNextBytes = 1 << 20
 )
 
 type nextVideo struct {
@@ -104,8 +109,15 @@ func (w *connPrewarm) start(rawURL string, opts media.StreamOptions, now time.Ti
 	return true
 }
 
+// closePreloads closes both upcoming-video preloads (the next video and the
+// one two steps ahead).
+func (a *app) closePreloads() {
+	a.preload.close()
+	a.preloadFar.close()
+}
+
 func (a *app) prewarmSlot(s *slot) {
-	if s == nil || s.v.Live != nil || s.opened() || len(s.photos()) > 0 {
+	if a.mode != modeDouyin || s == nil || s.v.Live != nil || s.opened() || len(s.photos()) > 0 {
 		return
 	}
 	rawURL := videoQuality(s.v, a.quality).URL
@@ -118,7 +130,7 @@ func (a *app) prewarmSlot(s *slot) {
 // prewarmListHead warms connections for the first maxCount playable VOD entries
 // starting at start right after a fresh list batch arrives (#392).
 func (a *app) prewarmListHead(p *page, start, maxCount int) {
-	if p == nil || maxCount <= 0 {
+	if a.mode != modeDouyin || p == nil || maxCount <= 0 {
 		return
 	}
 	warmed := 0
@@ -152,54 +164,101 @@ func (a *app) preloadPosters(p *page, step int) {
 }
 
 func (a *app) preloadNextVideo(p *page) {
+	// Video pre-caching is a Douyin-module feature: other modes (TikTok,
+	// Bilibili, YouTube, 红果, plugins...) keep no preload state at all.
+	if a.mode != modeDouyin {
+		a.closePreloads()
+		return
+	}
 	if p != nil && p.plays() {
 		a.preloadPosters(p, a.autoStep(p))
 	}
 	if p == nil || a.paused || !p.plays() || !a.hasAutoNext(p) || p.idx+a.autoStep(p) < 0 {
-		a.preload.close()
+		a.closePreloads()
 		return
 	}
 	step := a.autoStep(p)
 	current, next := p.list[p.idx], p.list[p.idx+step]
-	if current.v.Live != nil || !current.opened() || current.vp != nil && current.vp.Err() != nil {
-		a.preload.close()
+	nextVQ := videoQuality(next.v, a.quality)
+	if current.v.Live != nil || current.vp != nil && current.vp.Err() != nil {
+		if !a.preload.matches(next, nextVQ.URL) || !a.preload.asset.Ready() {
+			a.preload.close()
+		}
+		a.preloadFar.close()
 		return
 	}
-	if sp, ok := current.vp.(*streamPlayer); ok && sp.engine != nil && a.mode == modeDouyin && !sp.preloadReady {
-		if !a.preload.matches(next, videoQuality(next.v, a.quality).URL) || !a.preload.asset.Ready() {
+	if !current.opened() {
+		// The current video is still opening; keep both preloads (including the
+		// one two steps ahead) for when it starts playing.
+		if !a.preload.matches(next, nextVQ.URL) {
 			a.preload.close()
 		}
 		return
 	}
-	// Warm the connection for the video two steps ahead (idx + 2*step) via a
-	// lightweight HEAD request without downloading its body (#392).
-	if idx2 := p.idx + 2*step; idx2 >= 0 && idx2 < len(p.list) {
+	if sp, ok := current.vp.(*streamPlayer); ok && sp.engine != nil && !sp.preloadReady {
+		if !a.preload.matches(next, nextVQ.URL) || !a.preload.asset.Ready() {
+			a.preload.close()
+		}
+		return
+	}
+	// Also warm the connection for the video two steps ahead (idx + 2*step) via
+	// a lightweight HEAD request (#392); its real prefix is preloaded below.
+	idx2 := p.idx + 2*step
+	if idx2 >= 0 && idx2 < len(p.list) {
 		a.prewarmSlot(p.list[idx2])
 	}
 	if next.v.Live != nil || next.opened() {
-		a.preload.close()
+		a.closePreloads()
 		return
 	}
 	if ps := next.photos(); len(ps) > 0 { // a 图文 post has no stream: its first picture
-		a.preload.close()
+		a.closePreloads()
 		a.photo(ps[0])
 		return
 	}
 	if a.win == nil { // no player to warm a stream for
+		a.closePreloads()
+		return
+	}
+	// Stepping forward consumes `preload`; what was two steps ahead is now the
+	// next video, so adopt its prefix instead of throwing it away and fetching
+	// the same URL again. Wait until the current video is actually open before
+	// moving it, so opening a slot never discards a still-needed far preload.
+	if a.preloadFar.slot != nil && a.preloadFar.matches(next, nextVQ.URL) && !a.preload.matches(next, nextVQ.URL) {
 		a.preload.close()
+		a.preload, a.preloadFar = a.preloadFar, nextVideo{}
+	}
+	url := nextVQ.URL
+	if !a.preload.matches(next, url) {
+		a.preload.close()
+		if strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://") {
+			opts := a.vodOptions(next.v)
+			opts.FallbackSources = nextVQ.BackupURLs
+			a.preload = nextVideo{slot: next, url: url, asset: media.PreloadStreamPrefix(context.Background(), url, opts, douyinPreloadNextBytes)}
+		}
+	}
+	// Cache a smaller real prefix of the video two steps ahead too, so two
+	// swipes in a row both land on bytes already in RAM. Keep it only while it
+	// is still the exact playable VOD two steps ahead of the current slot.
+	if idx2 < 0 || idx2 >= len(p.list) {
+		a.preloadFar.close()
 		return
 	}
-	vq := videoQuality(next.v, a.quality)
-	url := vq.URL
-	if a.preload.matches(next, url) {
+	far := p.list[idx2]
+	farVQ := videoQuality(far.v, a.quality)
+	farURL := farVQ.URL
+	if far == next || far.v.Live != nil || far.opened() || len(far.photos()) > 0 ||
+		!(strings.HasPrefix(farURL, "https://") || strings.HasPrefix(farURL, "http://")) {
+		a.preloadFar.close()
 		return
 	}
-	a.preload.close()
-	if strings.HasPrefix(url, "https://") || strings.HasPrefix(url, "http://") {
-		opts := a.vodOptions(next.v)
-		opts.FallbackSources = vq.BackupURLs
-		a.preload = nextVideo{slot: next, url: url, asset: media.PreloadStream(context.Background(), url, opts)}
+	if a.preloadFar.matches(far, farURL) {
+		return
 	}
+	a.preloadFar.close()
+	opts := a.vodOptions(far.v)
+	opts.FallbackSources = farVQ.BackupURLs
+	a.preloadFar = nextVideo{slot: far, url: farURL, asset: media.PreloadStreamPrefix(context.Background(), farURL, opts, douyinPreloadNextNextBytes)}
 }
 
 // vodOptions is videoOptions with the loudness v was measured at and 音量均衡.

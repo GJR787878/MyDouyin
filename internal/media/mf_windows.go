@@ -111,6 +111,12 @@ func PreloadStream(ctx context.Context, source string, opts StreamOptions) *Warm
 	return w
 }
 
+// PreloadStreamPrefix warms a prefix of source: Windows' preload keeps only
+// the bounded head, so this is PreloadStream.
+func PreloadStreamPrefix(ctx context.Context, source string, opts StreamOptions, bytes int64) *WarmVideo {
+	return PreloadStream(ctx, source, opts)
+}
+
 func (w *WarmVideo) Close() {
 	if w == nil {
 		return

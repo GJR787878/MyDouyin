@@ -173,7 +173,11 @@ func (a *app) hoverOpen(c *ui.Context, key string, anchor ui.Element, open *bool
 	switch {
 	case anchor.Clicked():
 		*open = true
-		if mine {
+		if a.touchUI() {
+			// A touch tap has no hover to keep the panel open: pin it until a
+			// choice, Escape or a press elsewhere, as the comment above says.
+			m.hover, m.left, m.held, m.shut = "", time.Time{}, false, false
+		} else if mine {
 			m.shut = false
 		}
 	case mine && m.shut:

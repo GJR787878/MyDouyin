@@ -191,7 +191,7 @@ func (a *app) letGo() {
 		a.watchTimer.Stop()
 	}
 	a.closeAISubSession()
-	a.preload.close()
+	a.closePreloads()
 	a.clipPreload.close()
 	a.closeClip()
 	a.closeLiveRoom()

@@ -277,6 +277,12 @@ func PreloadStream(ctx context.Context, source string, opts StreamOptions) *Warm
 	return w
 }
 
+// PreloadStreamPrefix is a prefix preload: this platform's PreloadStream
+// already probes the stream through its proxy, so no separate path is needed.
+func PreloadStreamPrefix(ctx context.Context, source string, opts StreamOptions, bytes int64) *WarmVideo {
+	return PreloadStream(ctx, source, opts)
+}
+
 func (w *WarmVideo) Close() {
 	if w == nil {
 		return
