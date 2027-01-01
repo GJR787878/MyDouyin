@@ -15,7 +15,7 @@ func TestLiveGiftRequiresNativeConfirmation(t *testing.T) {
 	room := &dy.Live{WebRID: "123"}
 	p.list[0].v.Live = room
 	gift := dy.LiveGift{ID: 463, Name: "小心心", Price: 1}
-	chat := &liveRoomView{room: room, signedIn: true, started: time.Now()}
+	chat := &liveRoomView{room: room, signedIn: true, started: time.Now(), presence: liveJoined}
 	a := withRoots(&app{pages: []*page{p}, liveChat: chat, signedIn: true, posted: make(chan func(), 1)})
 	sent := make(chan dy.LiveGift, 2)
 	chat.gifts.load = func() ([]dy.LiveGift, error) { return []dy.LiveGift{gift}, nil }

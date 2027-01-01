@@ -48,14 +48,14 @@ func TestLiveChatPreferenceAcrossRoomsAndSettings(t *testing.T) {
 	check := func(open bool) {
 		t.Helper()
 		tt.Frame()
-		if tt.HasText("关闭直播互动") != open {
-			t.Fatalf("want chat visible=%v: %q", open, tt.Texts())
+		if tt.HasText("关闭直播预览") != open {
+			t.Fatalf("want preview visible=%v: %q", open, tt.Texts())
 		}
 	}
 	check(false)
 	enter(a, p, 1)
 	check(true)
-	if err := tt.Click("关闭直播互动"); err != nil {
+	if err := tt.Click("关闭直播预览"); err != nil {
 		t.Fatal(err)
 	}
 	p.idx = 2
@@ -108,7 +108,7 @@ func TestLiveRoomCommentsGiftsAndControls(t *testing.T) {
 	s.v.Live = &dy.Live{WebRID: "123", Viewers: "19"}
 	a := withRoots(&app{pages: []*page{p}})
 	now := time.Now()
-	chat := &liveRoomView{room: s.v.Live, started: now.Add(-2 * time.Second), signedIn: true}
+	chat := &liveRoomView{room: s.v.Live, started: now.Add(-2 * time.Second), signedIn: true, presence: liveJoined}
 	a.liveChat, a.signedIn = chat, true
 	comment := dy.LiveMessage{ID: 10, User: "阿文", Text: "晚上好", Badges: []dy.LiveBadge{{Kind: 1, Label: "荣誉 18"}, {Kind: 7, Label: "粉丝团 5"}}}
 	gift := dy.LiveMessage{ID: 11, User: "阿华", Text: "小心心", GiftCount: 3}

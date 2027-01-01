@@ -1244,7 +1244,7 @@ func (a *app) pageBody(c *ui.Context, p *page, beside bool) {
 				return
 			}
 			if chat := a.liveChat; chat != nil && !chat.hidden && !a.clear {
-				a.belowSplit(c, "live-below", 240, stage, func() { a.liveMessagePanel(c, chat) })
+				a.belowSplit(c, "live-below", 240, stage, func() { a.livePanel(c, chat) })
 				return
 			}
 		}
@@ -1274,7 +1274,7 @@ func (a *app) pageBody(c *ui.Context, p *page, beside bool) {
 		case a.mainSheet() != nil && p.plays():
 			a.commentPanel(c, a.sheet, rightW)
 		case a.liveChat != nil && !a.liveChat.hidden && !a.clear:
-			a.liveMessagePanel(c, a.liveChat)
+			a.livePanel(c, a.liveChat)
 		}
 	})
 }
@@ -2636,6 +2636,17 @@ func (a *app) drawLikeHeart(c *ui.Context, s *slot, bounds ui.Rect) {
 		})
 }
 
+// swipeAxisBias is how much farther a finger must move sideways than up or
+// down before a swipe counts as sideways: a mostly vertical swipe with a
+// slight slant stays vertical, as on a phone's list.
+const swipeAxisBias = 2
+
+// swipeMostlySideways reports whether a swipe moved clearly farther across
+// than along.
+func swipeMostlySideways(dx, dy float32) bool {
+	return math.Abs(float64(dx)) > math.Abs(float64(dy))*swipeAxisBias
+}
+
 // The stage takes the wheel. Only its picture takes a press so the controls
 // above it keep their own click and drag gestures.
 func (a *app) stage(c *ui.Context, p *page) {
@@ -2674,7 +2685,7 @@ func (a *app) stage(c *ui.Context, p *page) {
 		}
 		overUnfoldedDesc := a.descScrollHit
 		a.descScrollHit = false
-		sideways := album != nil && math.Abs(float64(ev.DX)) > math.Abs(float64(ev.DY))
+		sideways := album != nil && swipeMostlySideways(ev.DX, ev.DY)
 		if ev.Kind != ui.InputScroll || ev.Momentum || ev.DY == 0 && !sideways || (!sideways && overUnfoldedDesc) {
 			return false
 		}

@@ -24,6 +24,7 @@ type liveRoomView struct {
 	private   bool // 无痕模式: the signed-in account stays out, and a guest reads the room (#1622)
 	status    string
 	hidden    bool
+	reading   bool // the room's message reader started: only once the viewer enters
 	scroll    ui.ScrollState
 	messages  []dy.LiveMessage
 	seen      map[uint64]bool
@@ -143,7 +144,7 @@ func (a *app) syncLiveRoom(p *page) {
 	}
 	p.list[p.idx].clearDanmaku()
 	ctx, cancel := context.WithCancel(context.Background())
-	chat := &liveRoomView{room: room, ctx: ctx, cancel: cancel, started: time.Now(), signedIn: a.signedIn, private: private, hidden: a.liveChatHidden, status: "正在连接直播消息…"}
+	chat := &liveRoomView{room: room, ctx: ctx, cancel: cancel, started: time.Now(), signedIn: a.signedIn, private: private, hidden: a.liveChatHidden}
 	chat.liveWebPage = liveWebPage{webRID: room.WebRID, alive: func() bool { return a.liveChat == chat }}
 	a.liveChat = chat
 	if chat.signedIn {
@@ -172,12 +173,27 @@ func (a *app) syncLiveRoom(p *page) {
 			return dy.SendLiveGift(ctx, eval, *room, gift)
 		}
 	}
-	if a.c != nil && !private { // it asks with the login
+}
+
+// startLiveRoomRead starts the room's messages and lottery for a viewer who
+// has chosen to enter. A previewed room talks to neither: its panel shows only
+// the preview and the way in, not comments or gifts (#1622).
+func (a *app) startLiveRoomRead(chat *liveRoomView) {
+	if chat == nil || chat.reading {
+		return
+	}
+	chat.reading = true
+	chat.status = "正在连接直播消息…"
+	if chat.ctx == nil || chat.room == nil {
+		return
+	}
+	if a.c != nil && !chat.private { // it asks with the login
 		c := a.c
+		ctx, room := chat.ctx, *chat.room
 		go func() {
 			call, cancel := context.WithTimeout(ctx, 3*time.Second)
 			defer cancel()
-			lottery, err := c.LiveLottery(call, *room)
+			lottery, err := c.LiveLottery(call, room)
 			if err == nil && lottery.ID != 0 {
 				a.post(func() {
 					if a.liveChat == chat && chat.lottery.ID == 0 {
@@ -187,10 +203,10 @@ func (a *app) syncLiveRoom(p *page) {
 			}
 		}()
 	}
-	if !chat.signedIn || private {
-		go a.readGuestLiveRoom(ctx, chat)
+	if !chat.signedIn || chat.private {
+		go a.readGuestLiveRoom(chat.ctx, chat)
 	} else if a.c != nil {
-		go a.readLiveRoom(ctx, chat, a.c.LivePoll(*room))
+		go a.readLiveRoom(chat.ctx, chat, a.c.LivePoll(*chat.room))
 	}
 }
 
@@ -198,7 +214,8 @@ func (a *app) syncLiveRoom(p *page) {
 // explicitly asks, by 进入直播间 or by writing in it. Rooms are previewed only
 // until then, including 直播 tabs and 直播中 strips (never entered unasked).
 func (a *app) joinLiveRoom(chat *liveRoomView, delay time.Duration) {
-	if a.win != nil && chat.signedIn && !chat.private {
+	if chat != nil && a.win != nil && chat.signedIn && !chat.private {
+		a.startLiveRoomRead(chat)
 		a.joinLivePage(chat.ctx, &chat.liveWebPage, delay)
 	}
 }
@@ -351,6 +368,44 @@ func (a *app) liveLotteryBadge(c *ui.Context, lottery dy.LiveLottery) {
 		if lottery.Prize != "" {
 			ui.Text(c, tl(lottery.Prize)).FontSize(11).TextColor(white).SingleLine()
 		}
+	})
+}
+
+// livePanel is the column beside a live room: a preview with only the way
+// in until the viewer enters, then the room's interaction panel.
+func (a *app) livePanel(c *ui.Context, chat *liveRoomView) {
+	if chat.presence == liveOut {
+		a.livePreviewPanel(c, chat)
+		return
+	}
+	a.liveMessagePanel(c, chat)
+}
+
+// livePreviewPanel shows a live room met while browsing, without entering it:
+// no messages, no gifts, no input, just the preview and 进入直播间.
+func (a *app) livePreviewPanel(c *ui.Context, chat *liveRoomView) {
+	a.panelWidth(ui.Column(c.Key("live-preview:"+chat.room.WebRID)), 316).Radius(12).Clip().Background(pal.raised).Children(func() {
+		ui.Row(c).Padding(12, 14).Gap(6).AlignItems(ui.Center).Children(func() {
+			ui.Text(c, tl("直播预览")).FontSize(14).FontWeight(boldWeight(700)).Grow(1)
+			if iconButton(c.Key("close"), iconClose, 15, pal.muted, "关闭直播预览").Clicked() {
+				a.setLiveChatHidden(true)
+			}
+		})
+		ui.Column(c).Grow(1).Center().Padding(20, 18).Gap(8).Children(func() {
+			if !chat.signedIn {
+				ui.Text(c, tl("登录后可进入直播间并查看评论")).FontSize(12.5).TextColor(pal.muted)
+				if ui.Link(c.Key("login"), tl("去登录"), "").FontSize(12.5).TextColor(commentLinkColor).Clicked() {
+					a.openLogin()
+				}
+				return
+			}
+			if chat.private {
+				ui.Text(c, tl("无痕模式，主播看不到你")).FontSize(12.5).TextColor(pal.muted)
+				return
+			}
+			a.livePresenceRow(c, chat)
+			ui.Text(c, tl("进入直播间后可查看评论和互动")).FontSize(11.5).TextColor(pal.faint)
+		})
 	})
 }
 

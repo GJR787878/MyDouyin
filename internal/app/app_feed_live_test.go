@@ -65,14 +65,23 @@ func TestAppFeedLiveHasDanmakuAndLiveChat(t *testing.T) {
 	if a.liveChat == nil {
 		t.Fatalf("no chat for the room %+v", p.list[0].v.Live)
 	}
+	// Browsing onto a room previews it: no messages are asked for until the
+	// viewer enters.
+	select {
+	case got := <-polled:
+		t.Fatalf("the preview asked for the room's messages: %q", got)
+	default:
+	}
+	a.startLiveRoomRead(a.liveChat)
 	select {
 	case got := <-polled:
 		if got != "456 https://live.douyin.com/123" {
 			t.Errorf("messages asked of %q", got)
 		}
 	case <-time.After(giveUp):
-		t.Fatal("the room's messages were never asked for")
+		t.Fatal("the room's messages were never asked for after entering")
 	}
+	a.liveChat.presence = liveJoined
 	s := p.list[0]
 	a.addLiveMessages(a.liveChat, s, []dy.LiveMessage{{ID: 1, User: "阿文", Text: "晚上好"}}, time.Now())
 	tt := newTester(a)
