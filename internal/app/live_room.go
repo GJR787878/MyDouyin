@@ -371,40 +371,43 @@ func (a *app) liveLotteryBadge(c *ui.Context, lottery dy.LiveLottery) {
 	})
 }
 
-// livePanel is the column beside a live room: a preview with only the way
-// in until the viewer enters, then the room's interaction panel.
+// livePanelShown reports whether a live room's panel is shown beside (or
+// under) the video. A room only previewed shows none: its picture fills the
+// stage as a normal video does, with livePreviewHint over it.
+func (a *app) livePanelShown(chat *liveRoomView) bool {
+	return chat != nil && !chat.hidden && !a.clear && chat.presence != liveOut
+}
+
+// livePanel is the column beside a live room the viewer has entered.
 func (a *app) livePanel(c *ui.Context, chat *liveRoomView) {
 	if chat.presence == liveOut {
-		a.livePreviewPanel(c, chat)
 		return
 	}
 	a.liveMessagePanel(c, chat)
 }
 
-// livePreviewPanel shows a live room met while browsing, without entering it:
-// no messages, no gifts, no input, just the preview and 进入直播间.
-func (a *app) livePreviewPanel(c *ui.Context, chat *liveRoomView) {
-	a.panelWidth(ui.Column(c.Key("live-preview:"+chat.room.WebRID)), 316).Radius(12).Clip().Background(pal.raised).Children(func() {
-		ui.Row(c).Padding(12, 14).Gap(6).AlignItems(ui.Center).Children(func() {
-			ui.Text(c, tl("直播预览")).FontSize(14).FontWeight(boldWeight(700)).Grow(1)
-			if iconButton(c.Key("close"), iconClose, 15, pal.muted, "关闭直播预览").Clicked() {
-				a.setLiveChatHidden(true)
-			}
-		})
-		ui.Column(c).Grow(1).Center().Padding(20, 18).Gap(8).Children(func() {
-			if !chat.signedIn {
-				ui.Text(c, tl("登录后可进入直播间并查看评论")).FontSize(12.5).TextColor(pal.muted)
+// livePreviewHint is drawn over a previewed live room, full screen like a
+// normal video: it says the room is only being previewed and offers the way
+// in, without taking a column from the picture.
+func (a *app) livePreviewHint(c *ui.Context, chat *liveRoomView) {
+	ui.Column(c.Key("live-preview-hint")).Absolute().Top(14).Left(0).Right(0).AlignItems(ui.Center).PassThrough().Children(func() {
+		ui.Row(c).Height(34).PaddingX(14).Gap(8).Radius(17).AlignItems(ui.Center).Background(ui.RGBA(0, 0, 0, 0.62)).Children(func() {
+			ui.Text(c, tl("直播预览")).FontSize(12.5).FontWeight(boldWeight(600)).TextColor(white)
+			switch {
+			case !chat.signedIn:
+				ui.Text(c, tl("登录后可进入直播间")).FontSize(12.5).TextColor(white)
 				if ui.Link(c.Key("login"), tl("去登录"), "").FontSize(12.5).TextColor(commentLinkColor).Clicked() {
 					a.openLogin()
 				}
-				return
+			case chat.private:
+				ui.Text(c, tl("无痕模式，主播看不到你")).FontSize(12.5).TextColor(white)
+			default:
+				ui.Text(c, tl("预览中，主播看不到你")).FontSize(12.5).TextColor(white)
+				if ui.Link(c.Key("join"), tl("进入直播间"), "").FontSize(12.5).TextColor(commentLinkColor).Clicked() {
+					a.keepLiveRoom()
+					a.joinLiveRoom(chat, 0)
+				}
 			}
-			if chat.private {
-				ui.Text(c, tl("无痕模式，主播看不到你")).FontSize(12.5).TextColor(pal.muted)
-				return
-			}
-			a.livePresenceRow(c, chat)
-			ui.Text(c, tl("进入直播间后可查看评论和互动")).FontSize(11.5).TextColor(pal.faint)
 		})
 	})
 }

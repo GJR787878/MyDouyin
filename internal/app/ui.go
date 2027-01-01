@@ -1243,7 +1243,7 @@ func (a *app) pageBody(c *ui.Context, p *page, beside bool) {
 				a.belowSplit(c, "comments-below", 240, stage, func() { a.commentPanel(c, sh, w-a.pageLeft()-16) })
 				return
 			}
-			if chat := a.liveChat; chat != nil && !chat.hidden && !a.clear {
+			if chat := a.liveChat; a.livePanelShown(chat) {
 				a.belowSplit(c, "live-below", 240, stage, func() { a.livePanel(c, chat) })
 				return
 			}
@@ -1273,7 +1273,7 @@ func (a *app) pageBody(c *ui.Context, p *page, beside bool) {
 			a.dmPanel(c, a.dms)
 		case a.mainSheet() != nil && p.plays():
 			a.commentPanel(c, a.sheet, rightW)
-		case a.liveChat != nil && !a.liveChat.hidden && !a.clear:
+		case a.livePanelShown(a.liveChat):
 			a.livePanel(c, a.liveChat)
 		}
 	})
@@ -2860,6 +2860,9 @@ func (a *app) stage(c *ui.Context, p *page) {
 		}
 		if !a.listen && !a.pipOn {
 			a.drawSeekBuffering(c, s, at)
+		}
+		if a.liveChat != nil && s.v.Live != nil && s.v.Live == a.liveChat.room && a.liveChat.presence == liveOut && !a.clear {
+			a.livePreviewHint(c, a.liveChat)
 		}
 		if left, ok := a.tickLiveSkip(p, s, a.clockNow()); ok {
 			a.liveSkipHint(c, left)

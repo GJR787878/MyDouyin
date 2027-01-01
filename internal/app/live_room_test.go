@@ -42,20 +42,21 @@ func TestLiveChatPreferenceAcrossRoomsAndSettings(t *testing.T) {
 		if a.liveChat == nil || a.liveChat.room != p.list[i].v.Live {
 			t.Fatal("room did not open")
 		}
+		a.liveChat.presence = liveJoined // the room's panel, as once entered
 	}
 	a, p := start()
 	tt := newTester(a)
 	check := func(open bool) {
 		t.Helper()
 		tt.Frame()
-		if tt.HasText("关闭直播预览") != open {
-			t.Fatalf("want preview visible=%v: %q", open, tt.Texts())
+		if tt.HasText("关闭直播互动") != open {
+			t.Fatalf("want chat visible=%v: %q", open, tt.Texts())
 		}
 	}
 	check(false)
 	enter(a, p, 1)
 	check(true)
-	if err := tt.Click("关闭直播预览"); err != nil {
+	if err := tt.Click("关闭直播互动"); err != nil {
 		t.Fatal(err)
 	}
 	p.idx = 2

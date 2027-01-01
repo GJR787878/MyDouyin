@@ -32,8 +32,8 @@ func TestPanelBelowTheVideoInEveryMode(t *testing.T) {
 			p := stub("直播", 1)
 			p.list[0].v.Live = &dy.Live{WebRID: "123"}
 			a.pages, a.feed, a.picks = []*page{p}, p, stub("精选", 1)
-			a.liveChat = &liveRoomView{room: p.list[0].v.Live}
-			return setup{a.view, "关闭直播预览", func() { a.liveChat.hidden = true }}
+			a.liveChat = &liveRoomView{room: p.list[0].v.Live, presence: liveJoined}
+			return setup{a.view, "关闭直播互动", func() { a.liveChat.hidden = true }}
 		}},
 		{"B 站直播", func(a *app, theater bool) setup {
 			b := &biliApp{live: &biliLivePlayer{room: bili.LiveRoom{RoomID: 7, UName: "主播乙"}, drawerOpen: true, drawerInit: true}}
